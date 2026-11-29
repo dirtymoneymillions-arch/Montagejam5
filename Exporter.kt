@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MatrixTransformation
@@ -96,7 +97,9 @@ object Exporter {
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(startMs.toLong()).setEndPositionMs(endMs.toLong()).build())
                 .build()
-            val audioFx = if (opts.songVol != 1f) listOf<AudioProcessor>(volumeProcessor(opts.songVol)) else emptyList()
+            val audioFx = ArrayList<AudioProcessor>()
+            audioFx.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48000) })
+            if (opts.songVol != 1f) audioFx.add(volumeProcessor(opts.songVol))
             val songItem = EditedMediaItem.Builder(mi).setRemoveVideo(true)
                 .setEffects(Effects(audioFx, emptyList())).build()
             sequences.add(EditedMediaItemSequence.Builder(listOf(songItem)).build())
@@ -163,6 +166,7 @@ object Exporter {
         }
 
         val audioFx = ArrayList<AudioProcessor>()
+        if (keepAudio) audioFx.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48000) })
         val g = origGain(s, o.mode, o.origVol, hasSong)
         if (keepAudio && g != 1f) audioFx.add(volumeProcessor(g))
 
