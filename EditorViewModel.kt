@@ -76,31 +76,74 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- importing ----------
+    /** Copies a picked file into the app's own storage so the exporter always gets a normal file. */
+    private fun copyIn(uri: Uri, prefix: String): Uri {
+        val dir = File(ctx.filesDir, "media").also { it.mkdirs() }
+        val safe = displayName(uri).replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val f = File(dir, "${prefix}_${System.currentTimeMillis()}_$safe")
+        ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+        return Uri.fromFile(f)
+    }
+
+    private fun deleteLocal(uri: Uri) {
+        try { uri.path?.let { File(it).delete() } } catch (_: Exception) {}
+    }
+
     fun addVideos(uris: List<Uri>) = launchBusy("Import") {
-        status = "Reading videos..."
-        val items = withContext(Dispatchers.IO) { uris.map { probe(it) } }
-        videos = videos + items.filter { it.duration > 0.5 && it.width > 0 }
+        val items = ArrayList<VideoItem>()
+        for ((n, u) in uris.withIndex()) {
+            status = "Copying video ${n + 1} of ${uris.size}..."
+            val item = withContext(Dispatchers.IO) {
+                val local = copyIn(u, "v")
+                val p = probe(local)
+                p.copy(name = displayName(u))
+            }
+            if (item.duration > 0.5 && item.width > 0) items.add(item) else deleteLocal(item.uri)
+        }
+        videos = videos + items
         status = "${videos.size} video(s) ready."
     }
 
     fun removeVideo(i: Int) {
-        if (i !in videos.indices || segments.any { it.src == i }) {
-            status = "That video is used on the timeline. Delete its clips first."; return
-        }
+        if (i !in videos.indices) return
+        if (busy) { status = "Wait for the current job to finish."; return }
+        val v = videos[i]
+        // drop every clip that uses this video, and shift the others
+        segments = segments.filter { it.src != i }.map { if (it.src > i) it.copy(src = it.src - 1) else it }
         videos = videos.toMutableList().also { it.removeAt(i) }
-        segments = segments.map { if (it.src > i) it.copy(src = it.src - 1) else it }
+        selected = -1
+        deleteLocal(v.uri)
+        status = "Removed ${v.name}."
+    }
+
+    fun clearVideos() {
+        if (busy) return
+        videos.forEach { deleteLocal(it.uri) }
+        videos = emptyList(); segments = emptyList(); selected = -1
+        status = "All videos removed."
+    }
+
+    fun removeSong() {
+        if (busy) return
+        song?.let { deleteLocal(it.uri) }
+        song = null
+        status = "Song removed."
     }
 
     fun setSong(uri: Uri) = launchBusy("Song analysis") {
-        status = "Analyzing the song..."
+        status = "Copying the song..."
+        val old = song
         val info = withContext(Dispatchers.Default) {
+            val local = withContext(Dispatchers.IO) { copyIn(uri, "s") }
+            status = "Analyzing the song..."
             val r = MediaMetadataRetriever()
             val dur = try {
-                r.setDataSource(ctx, uri)
+                r.setDataSource(ctx, local)
                 (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
             } finally { r.release() }
-            SongInfo(uri, displayName(uri), dur, BeatAnalyzer.analyze(ctx, uri))
+            SongInfo(local, displayName(uri), dur, BeatAnalyzer.analyze(ctx, local))
         }
+        old?.let { deleteLocal(it.uri) }
         song = info
         status = "Song ready: ${info.song.beats.size} beats found."
     }
