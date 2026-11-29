@@ -123,6 +123,25 @@ fun EditorScreen(vm: EditorViewModel = viewModel()) {
             }
         }
 
+        if (vm.videos.isNotEmpty() || vm.song != null) {
+            Panel("Imported files") {
+                vm.videos.forEachIndexed { i, v ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(v.name.take(28), fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        OutlinedButton(onClick = { vm.removeVideo(i) }, enabled = !vm.busy) { Text("Remove", fontSize = 12.sp) }
+                    }
+                }
+                vm.song?.let { sg ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Song: " + sg.name.take(22), fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        OutlinedButton(onClick = { vm.removeSong() }, enabled = !vm.busy) { Text("Remove", fontSize = 12.sp) }
+                    }
+                }
+                if (vm.videos.size > 1)
+                    OutlinedButton(onClick = { vm.clearVideos() }, enabled = !vm.busy) { Text("Remove all videos", fontSize = 12.sp) }
+            }
+        }
+
         Panel("Auto options") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(vm.useSpeed, { vm.useSpeed = it }); Spacer(Modifier.width(8.dp)); Text("Slow-mo / speed-ups")
